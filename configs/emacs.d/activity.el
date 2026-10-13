@@ -23,6 +23,11 @@
 ;;   referred to by a small integer id, so full names are not repeated on
 ;;   every focus change.
 ;;
+;; * At session start (when `activity-register-existing-buffers' is non-nil)
+;;   every already-loaded, loggable buffer is registered too, so loading this
+;;   file late still accounts for what was already open.  Those `reg'
+;;   timestamps are the session start, not the true open time.
+;;
 ;; * Lines are TAB-delimited and append-only:
 ;;
 ;;       TIMESTAMP <TAB> TYPE <TAB> FIELDS...
@@ -96,6 +101,15 @@ nil if that turns out to be too noisy."
 
 (defcustom activity-log-buffer-kind t
   "When non-nil, record non-file buffers such as *scratch*, shell and mail."
+  :type 'boolean
+  :group 'activity)
+
+(defcustom activity-register-existing-buffers t
+  "When non-nil, register every already-loaded buffer when a session starts.
+
+Those `reg' events carry the session-start timestamp, since Emacs does not
+record when a buffer was originally opened.  At a normal startup this is
+nearly a no-op; it mainly makes late loading complete."
   :type 'boolean
   :group 'activity)
 
@@ -242,6 +256,16 @@ logged) it is the buffer name."
   (add-hook 'dired-after-readin-hook #'activity--on-dired)
   (add-hook 'kill-emacs-hook #'activity--stop))
 
+(defun activity--sweep-buffers ()
+  "Register every currently-loaded, loggable buffer."
+  (dolist (buffer (buffer-list))
+    (when (activity--should-log-buffer-p buffer)
+      (let ((subject (activity--subject buffer)))
+        (when subject
+          (activity--register (nth 0 subject)
+                              (nth 1 subject)
+                              (nth 2 subject)))))))
+
 (defun activity--stop ()
   "Write the `stop' event for a clean exit (idempotent)."
   (when (and activity-enabled activity--started (not activity--disabled))
@@ -278,6 +302,8 @@ logged) it is the buffer name."
         (if activity--disabled
             (setq activity--started nil)
           (ignore-errors (set-file-modes activity--log-file #o600))
+          (when activity-register-existing-buffers
+            (activity--sweep-buffers))
           (activity--hooks-add)
           (activity--sync-focus))))))
 
