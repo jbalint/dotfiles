@@ -57,7 +57,7 @@ def main() -> int:
     if delta is not None:
         d = round(delta / 18.0, 1) if args.mmol else delta
         line += f" ({d:+.1f})"
-    line += f" — {when:%H:%M}, {age_min:.0f} min ago"
+    line += f" {age_min:.0f} min ago"
     if age_min > STALE_MINUTES:
         line += "  [STALE]"
     print(line)
