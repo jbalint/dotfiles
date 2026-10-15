@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Get the latest BG reading from the Nightscout site (uses its built-in JSON API)."""
+
+import argparse
+import json
+import sys
+import urllib.error
+import urllib.request
+from datetime import datetime
+
+URL = "https://jbalint-bg.herokuapp.com/api/v1/entries.json?count=1"
+STALE_MINUTES = 15  # warn if the reading is older than this
+
+ARROWS = {
+    "DoubleUp": "↑↑",
+    "SingleUp": "↑",
+    "FortyFiveUp": "↗",
+    "Flat": "→",
+    "FortyFiveDown": "↘",
+    "SingleDown": "↓",
+    "DoubleDown": "↓↓",
+}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mmol", action="store_true", help="report in mmol/L instead of mg/dL")
+    args = parser.parse_args()
+
+    try:
+        with urllib.request.urlopen(URL, timeout=30) as resp:
+            entries = json.load(resp)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        print(f"error: could not reach Nightscout: {exc}", file=sys.stderr)
+        return 1
+
+    if not entries:
+        print("error: no BG entries returned", file=sys.stderr)
+        return 1
+
+    entry = entries[0]
+    sgv = entry.get("sgv")
+    if sgv is None:
+        print(f"error: latest entry is not a glucose value (type={entry.get('type')})", file=sys.stderr)
+        return 1
+
+    value, unit = (sgv, "mg/dL")
+    if args.mmol:
+        value, unit = round(sgv / 18.0, 1), "mmol/L"
+
+    when = datetime.fromtimestamp(entry["date"] / 1000)
+    age_min = (datetime.now() - when).total_seconds() / 60
+    arrow = ARROWS.get(entry.get("direction", ""), "?")
+    delta = entry.get("delta")
+
+    line = f"{value} {unit} {arrow}"
+    if delta is not None:
+        d = round(delta / 18.0, 1) if args.mmol else delta
+        line += f" ({d:+.1f})"
+    line += f" — {when:%H:%M}, {age_min:.0f} min ago"
+    if age_min > STALE_MINUTES:
+        line += "  [STALE]"
+    print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
