@@ -53,11 +53,12 @@ def main() -> int:
     arrow = ARROWS.get(entry.get("direction", ""), "?")
     delta = entry.get("delta")
 
-    line = f"{value} {unit} {arrow}"
+    line = f"{value}{unit}{arrow}"
     if delta is not None:
         d = round(delta / 18.0, 1) if args.mmol else delta
-        line += f" ({d:+.1f})"
-    line += f" {age_min:.0f} min ago"
+        fmt = "+.1f" if args.mmol else "+.0f"
+        line += f" ({d:{fmt}})"
+    line += f" {age_min:.0f}m"
     if age_min > STALE_MINUTES:
         line += "  [STALE]"
     print(line)
