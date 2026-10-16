@@ -1,0 +1,162 @@
+#!/usr/bin/env bash
+
+# Sketchybar: AeroSpace workspaces + CPU + frontmost app + volume/battery/clock.
+# Workspace integration follows the official AeroSpace recipe:
+# https://nikitabobko.github.io/AeroSpace/goodies#show-aerospace-workspaces-in-sketchybar
+
+CONFIG_DIR="${CONFIG_DIR:-$HOME/.config/sketchybar}"
+PLUGIN_DIR="$CONFIG_DIR/plugins"
+
+export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
+
+source "$CONFIG_DIR/colors.sh"
+source "$CONFIG_DIR/icons.sh"
+
+##### Bar appearance #####
+sketchybar --bar position=top \
+                 height=34 \
+                 color="$BG" \
+                 padding_left=8 \
+                 padding_right=8
+
+##### Defaults for all items #####
+sketchybar --default icon.font="$FONT:Regular:13.0" \
+                  icon.color="$FG" \
+                  icon.padding_left=4 \
+                  icon.padding_right=2 \
+                  label.font="$FONT:Regular:13.0" \
+                  label.color="$FG" \
+                  label.padding_left=2 \
+                  label.padding_right=4 \
+                  padding_left=3 \
+                  padding_right=3
+
+##### AeroSpace workspaces (left) #####
+# AeroSpace fires the `aerospace_workspace_change` event on every workspace
+# switch (see exec-on-workspace-change in ~/.aerospace.toml). Each workspace
+# gets an item: focused = highlighted pill, has windows = bright, empty = hidden.
+
+sketchybar --add event aerospace_workspace_change
+
+WORKSPACES=$(aerospace list-workspaces --all 2>/dev/null)
+[ -z "$WORKSPACES" ] && WORKSPACES="1 2 3 4 5 6 7 8 9"
+
+for sid in $WORKSPACES; do
+  sketchybar --add item "space.$sid" left \
+             --subscribe "space.$sid" aerospace_workspace_change system_woke \
+             --set "space.$sid" \
+                   icon="$sid" \
+                   label.drawing=off \
+                   icon.padding_left=7 \
+                   icon.padding_right=7 \
+                   background.corner_radius=7 \
+                   background.drawing=off
+  # script/click_script are set in their own calls: values with spaces get
+  # mangled when combined with other properties
+  sketchybar --set "space.$sid" click_script="$PLUGIN_DIR/space_click.sh"
+  sketchybar --set "space.$sid" script="$PLUGIN_DIR/aerospace.sh"
+done
+
+##### Clock (left side — the notch occupies the center of the bar) #####
+sketchybar --add item clock left \
+           --set clock \
+                 icon="$ICON_CLOCK" \
+                 update_freq=30 \
+                 script="$PLUGIN_DIR/clock.sh" \
+           --subscribe clock system_woke
+
+##### Frontmost app (left, after the clock) #####
+sketchybar --add item front_app left \
+           --set front_app \
+                 icon="$ICON_APPLE" \
+                 label="macOS" \
+                 icon.padding_left=10 \
+                 label.padding_right=10 \
+                 script="$PLUGIN_DIR/front_app.sh" \
+           --subscribe front_app front_app_switched
+
+##### Right-side widgets #####
+sketchybar --add item latest_bg right \
+           --set latest_bg \
+                 label="" \
+                 update_freq=120 \
+                 script="$PLUGIN_DIR/latest_bg.sh" \
+           --subscribe latest_bg system_woke
+
+# Stats-style history graphs (plugin scripts push 0..1 values into them)
+sketchybar --add graph ram.graph right 55
+sketchybar --set ram.graph padding_left=0 padding_right=4 graph.color="$GREEN" graph.fill_color=0x44a6e3a1 graph.line_width=2
+# Clicking the timeline toggles the details popup too
+sketchybar --set ram.graph script="$PLUGIN_DIR/ram_popup.sh"
+sketchybar --subscribe ram.graph mouse.clicked
+
+sketchybar --add item ram right \
+           --set ram \
+                 icon="$ICON_RAM" \
+                 label="" \
+                 label.padding_right=0 \
+                 padding_right=1 \
+                 update_freq=3 \
+                 script="$PLUGIN_DIR/ram.sh" \
+           --subscribe ram system_woke mouse.clicked aerospace_workspace_change
+
+##### RAM details popup (click the RAM widget) #####
+# popup.drawing=on first: an item only becomes a valid popup host after its
+# popup has been enabled; members are attached below, then it's hidden again
+sketchybar --set ram popup.drawing=on \
+                      popup.y_offset=5 \
+                      popup.height=24 \
+                      popup.align=right \
+                      popup.background.color="$SURFACE" \
+                      popup.background.corner_radius=9
+
+for entry in used wired compressed free top1 top2 top3; do
+  sketchybar --add item "ram_popup.$entry" popup.ram
+  sketchybar --set "ram_popup.$entry" \
+             width=190 \
+             label.font="$FONT:Regular:12.0" \
+             label.align=left \
+             label.color="$FG" \
+             padding_left=0 \
+             padding_right=0 \
+             label.padding_left=10 \
+             label.padding_right=10
+done
+
+sketchybar --set ram popup.drawing=off
+
+sketchybar --add graph cpu.graph right 55
+sketchybar --set cpu.graph padding_left=0 padding_right=4 graph.color="$GREEN" graph.fill_color=0x44a6e3a1 graph.line_width=2
+
+sketchybar --add item cpu right \
+           --set cpu \
+                 icon="$ICON_CPU" \
+                 label="" \
+                 label.padding_right=0 \
+                 padding_right=1 \
+                 update_freq=2 \
+                 script="$PLUGIN_DIR/cpu.sh" \
+           --subscribe cpu system_woke \
+           --add item volume right \
+           --set volume \
+                 script="$PLUGIN_DIR/volume.sh" \
+           --subscribe volume volume_change \
+           --add item battery right \
+           --set battery \
+                 update_freq=120 \
+                 script="$PLUGIN_DIR/battery.sh" \
+           --subscribe battery system_woke power_source_change
+
+##### Initial refresh #####
+FOCUSED=$(aerospace list-workspaces --focused 2>/dev/null)
+sketchybar --trigger aerospace_workspace_change FOCUSED_WORKSPACE="${FOCUSED:-1}"
+
+"$PLUGIN_DIR/front_app.sh"
+"$PLUGIN_DIR/latest_bg.sh"
+"$PLUGIN_DIR/ram.sh"
+"$PLUGIN_DIR/cpu.sh"
+"$PLUGIN_DIR/volume.sh"
+"$PLUGIN_DIR/battery.sh"
+"$PLUGIN_DIR/clock.sh"
+
+echo "sketchybar loaded"
